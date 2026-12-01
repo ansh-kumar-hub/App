@@ -1,6 +1,8 @@
 package com.anssh.study
 import android.content.res.Resources
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
@@ -11,18 +13,33 @@ class WallService : WallpaperService() {
 
     inner class E : Engine() {
         private val r = Renderer(this@WallService)
+        private val hd = Handler(Looper.getMainLooper())
         private var w = 0
         private var h = 0
         private var lastT = 0L
+        private val clockTick = object : Runnable {
+            override fun run() {
+                if (r.auto) r.day = Data.todayDay()
+                draw(); schedule()
+            }
+        }
+
+        private fun schedule() {
+            hd.removeCallbacks(clockTick)
+            hd.postDelayed(clockTick, 60000L - System.currentTimeMillis() % 60000L + 50L)
+        }
 
         override fun onCreate(sh: SurfaceHolder) { super.onCreate(sh); setTouchEventsEnabled(true) }
+
+        override fun onDestroy() { hd.removeCallbacks(clockTick); super.onDestroy() }
 
         override fun onSurfaceChanged(sh: SurfaceHolder, f: Int, width: Int, height: Int) {
             super.onSurfaceChanged(sh, f, width, height); w = width; h = height; draw()
         }
 
         override fun onVisibilityChanged(v: Boolean) {
-            if (v) { if (r.auto) r.day = Data.todayDay(); draw() }
+            hd.removeCallbacks(clockTick)
+            if (v) { if (r.auto) r.day = Data.todayDay(); draw(); schedule() }
         }
 
         override fun onTouchEvent(e: MotionEvent) { if (e.action == MotionEvent.ACTION_UP) tap(e.x, e.y) }
@@ -48,7 +65,7 @@ class WallService : WallpaperService() {
             if (w == 0) return
             val holder = surfaceHolder; val c = holder.lockCanvas() ?: return
             try {
-                c.drawColor(0xFF1D0F3D.toInt()); val f = frame()
+                c.drawColor(0xFF0B0720.toInt()); val f = frame()
                 c.translate(f[2], f[3]); r.draw(c, f[0], f[1])
             } finally { holder.unlockCanvasAndPost(c) }
         }
