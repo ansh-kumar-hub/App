@@ -1,58 +1,206 @@
 package com.anssh.study
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.TimePickerDialog
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
 import android.widget.*
 
 class MainActivity : Activity() {
+    private lateinit var frame: FrameLayout
+    private lateinit var tabs: List<TextView>
     private var day = Data.todayDay()
-    private lateinit var box: LinearLayout
-    private lateinit var title: TextView
+    private var work = ArrayList<Raw>()
+
+    private val bgc = 0xFF0B0720.toInt()
+    private val lav = 0xFFC9B3FF.toInt()
+    private val cyan = 0xFF4DE8FF.toInt()
+    private val pink = 0xFFFF8FB8.toInt()
+    private val blue = 0xFF7FB2FF.toInt()
+    private val green = 0xFF7DE3A0.toInt()
+    private val violet = 0xFFB9A2FF.toInt()
+    private val amber = 0xFFFFC66B.toInt()
+    private val red = 0xFFFF6B6B.toInt()
+    private val teal = 0xFF5EE0D0.toInt()
+    private val pastel = intArrayOf(0xFFFF9EC4.toInt(), 0xFF8EC5FF.toInt(), 0xFF9BE8A8.toInt(), 0xFFFFD98A.toInt(), 0xFFC6A8FF.toInt())
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun tv(s: String, sz: Float, col: Int = Color.WHITE) = TextView(this).apply { text = s; textSize = sz; setTextColor(col) }
-    private fun btn(t: String, f: () -> Unit) = Button(this).apply { text = t; setOnClickListener { f() } }
+    private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(w, h)
+
+    private fun shape(col: Int, r: Float, stroke: Int = 0): GradientDrawable {
+        val g = GradientDrawable(); g.setColor(col); g.cornerRadius = r * resources.displayMetrics.density
+        if (stroke != 0) g.setStroke(dp(1), stroke)
+        return g
+    }
+
+    private fun label(s: String, sz: Float, col: Int = Color.WHITE, bold: Boolean = false): TextView {
+        val t = TextView(this); t.text = s; t.textSize = sz; t.setTextColor(col)
+        if (bold) t.typeface = Typeface.DEFAULT_BOLD
+        return t
+    }
+
+    private fun chip(s: String, f: () -> Unit): TextView {
+        val t = label(s, 12f, Color.WHITE, true)
+        t.gravity = Gravity.CENTER; t.setPadding(dp(14), dp(9), dp(14), dp(9))
+        t.background = shape(0x33FFFFFF, 20f, 0x44FFFFFF)
+        t.setOnClickListener { f() }
+        return t
+    }
+
+    private fun acc(s: Sec, i: Int, lab: String): Int = when {
+        s.title == "CHEMISTRY" -> if (day <= 9) pink else if (day <= 17) blue else green
+        s.title == "MATHEMATICS" -> violet
+        s.title == "PAPER" -> amber
+        s.title == "TEST" -> if (lab.startsWith("QFT")) blue else red
+        s.title == "DAILY QUESTIONS" -> teal
+        s.title == "DAILY FORMULA REVISION" -> pastel[i % 5]
+        lab.contains("QFT") -> blue
+        lab.contains("ExamGOAL") -> red
+        else -> amber
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val sv = ScrollView(this); sv.setBackgroundColor(0xFF1D0F3D.toInt())
-        val root = LinearLayout(this); root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(16), dp(36), dp(16), dp(24)); sv.addView(root)
-        root.addView(tv("ANSSH MASTER STUDY CALENDAR", 20f))
-        root.addView(btn("Set as live wallpaper (home screen)") { setWall() })
-        root.addView(tv("In the system screen choose Home screen (or Home and lock). Then your tasks show on the home screen: tap a box to tick it, tap MONTH for the whole month.", 13f, 0xFFC9B3FF.toInt()))
-        val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
-        row.addView(btn("<") { if (day > 1) day--; show() })
-        row.addView(btn(">") { if (day < 32) day++; show() })
-        row.addView(btn("TODAY") { day = Data.todayDay(); show() })
-        row.addView(btn("RESET") {
-            AlertDialog.Builder(this).setMessage("Clear all ticks?")
-                .setPositiveButton("Clear") { _, _ -> Store.clear(this); show() }
-                .setNegativeButton("Cancel", null).show()
-        })
-        root.addView(row)
-        title = tv("", 18f); root.addView(title)
-        box = LinearLayout(this); box.orientation = LinearLayout.VERTICAL; root.addView(box)
-        setContentView(sv); show()
+        window.statusBarColor = bgc; window.navigationBarColor = bgc
+        val root = LinearLayout(this); root.orientation = LinearLayout.VERTICAL; root.setBackgroundColor(bgc)
+        frame = FrameLayout(this)
+        val flp = lp(-1, 0); flp.weight = 1f
+        root.addView(frame, flp)
+        val bar = LinearLayout(this); bar.orientation = LinearLayout.HORIZONTAL
+        bar.setBackgroundColor(0xFF140C2E.toInt()); bar.setPadding(dp(6), dp(6), dp(6), dp(6))
+        val names = listOf("HOME", "TASKS", "ROUTINE", "WALLPAPER")
+        tabs = names.mapIndexed { i, n ->
+            val t = label(n, 12f, lav, true)
+            t.gravity = Gravity.CENTER; t.setPadding(0, dp(12), 0, dp(12))
+            t.setOnClickListener { if (i == 3) setWall() else select(i) }
+            t
+        }
+        for (t in tabs) { val l = lp(0, -2); l.weight = 1f; bar.addView(t, l) }
+        root.addView(bar, lp(-1, -2))
+        setContentView(root)
+        select(0)
     }
 
-    private fun show() {
-        title.text = if (day <= 31) "December $day, 2026" else "January 2027"
-        box.removeAllViews()
-        for (s in Data.tasks(day)) {
-            if (s.title.isNotEmpty()) box.addView(tv(s.title, 12f, 0xFFC9B3FF.toInt()))
-            for (it in s.items) {
-                val k = it.second
-                box.addView(CheckBox(this).apply {
-                    text = it.first; setTextColor(Color.WHITE); isChecked = Store.on(this@MainActivity, k)
-                    setOnCheckedChangeListener { _, v -> Store.set(this@MainActivity, k, v) }
-                })
-            }
+    private fun select(i: Int) {
+        for ((k, t) in tabs.withIndex()) {
+            if (k == i) { t.background = shape(0x44B9A2FF, 14f); t.setTextColor(Color.WHITE) }
+            else { t.background = null; t.setTextColor(if (k == 3) cyan else lav) }
         }
+        frame.removeAllViews()
+        when (i) {
+            0 -> frame.addView(WallView(this))
+            1 -> frame.addView(tasksView())
+            else -> frame.addView(routineView())
+        }
+    }
+
+    // ---------- checklist screen ----------
+    private fun tasksView(): View {
+        val sv = ScrollView(this); val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(14), dp(14), dp(14), dp(24)); sv.addView(col)
+        val secs = Data.tasks(day); val all = secs.flatMap { it.items }
+        col.addView(label(if (day <= 31) "December $day, 2026" else "January 2027", 22f, Color.WHITE, true))
+        val cnt = label("", 12f, lav)
+        val pb = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        pb.max = all.size; pb.progressTintList = ColorStateList.valueOf(cyan)
+        fun refresh() {
+            val d = all.count { Store.on(this, it.second) }
+            pb.progress = d; cnt.text = "$d / ${all.size} done"
+        }
+        col.addView(pb, lp(-1, dp(10))); col.addView(cnt)
+        val nav = LinearLayout(this); nav.orientation = LinearLayout.HORIZONTAL; nav.setPadding(0, dp(10), 0, dp(10))
+        val gap = lp(-2, -2); gap.rightMargin = dp(8)
+        nav.addView(chip("<") { if (day > 1) { day--; select(1) } }, gap)
+        val g2 = lp(-2, -2); g2.rightMargin = dp(8)
+        nav.addView(chip(">") { if (day < 32) { day++; select(1) } }, g2)
+        nav.addView(chip("TODAY") { day = Data.todayDay(); select(1) }, lp(-2, -2))
+        col.addView(nav)
+        for (s in secs) {
+            val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL
+            card.background = shape(0x22FFFFFF, 16f, 0x33FFFFFF); card.setPadding(dp(14), dp(10), dp(14), dp(8))
+            if (s.title.isNotEmpty()) card.addView(label(s.title, 11f, acc(s, 0, s.items[0].first), true))
+            for ((i, item) in s.items.withIndex()) {
+                val k = item.second; val a = acc(s, i, item.first)
+                val cb = CheckBox(this)
+                cb.text = item.first; cb.setTextColor(Color.WHITE); cb.textSize = 15f
+                cb.buttonTintList = ColorStateList.valueOf(a); cb.isChecked = Store.on(this, k)
+                cb.setOnCheckedChangeListener { _, v -> Store.set(this, k, v); refresh() }
+                card.addView(cb)
+            }
+            val l = lp(-1, -2); l.bottomMargin = dp(10)
+            col.addView(card, l)
+        }
+        refresh()
+        return sv
+    }
+
+    // ---------- routine editor ----------
+    private fun routineView(): View {
+        work = ArrayList(Plan.raw.map { Raw(it.name, it.start, it.end) })
+        val sv = ScrollView(this); val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(14), dp(14), dp(14), dp(24)); sv.addView(col)
+
+        fun render() {
+            col.removeAllViews()
+            col.addView(label("Edit routine", 22f, Color.WHITE, true))
+            val hint = label("ALPHA and the wallpaper follow these times. Keep tasks in time order. A task that runs past midnight is fine: for example 11:30 PM to 12:30 AM.", 12f, lav)
+            hint.setPadding(0, dp(4), 0, dp(12)); col.addView(hint)
+            for ((i, x) in work.withIndex()) {
+                val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL
+                card.background = shape(0x22FFFFFF, 16f, 0x33FFFFFF); card.setPadding(dp(12), dp(8), dp(12), dp(10))
+                val et = EditText(this); et.setText(x.name); et.setTextColor(Color.WHITE); et.setHintTextColor(lav)
+                et.hint = "Task name"; et.setSingleLine(true)
+                et.addTextChangedListener(object : TextWatcher {
+                    override fun afterTextChanged(s: Editable?) { x.name = s?.toString() ?: "" }
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                })
+                card.addView(et)
+                val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.setPadding(0, dp(6), 0, 0)
+                fun add(t: TextView) { val l = lp(-2, -2); l.rightMargin = dp(6); row.addView(t, l) }
+                add(chip("FROM " + Plan.fmt(x.start)) {
+                    TimePickerDialog(this, TimePickerDialog.OnTimeSetListener { _, h, m -> x.start = h * 60 + m; render() }, x.start / 60, x.start % 60, false).show()
+                })
+                add(chip("TO " + Plan.fmt(x.end)) {
+                    TimePickerDialog(this, TimePickerDialog.OnTimeSetListener { _, h, m -> x.end = h * 60 + m; render() }, x.end / 60, x.end % 60, false).show()
+                })
+                add(chip("UP") { if (i > 0) { val t = work[i]; work[i] = work[i - 1]; work[i - 1] = t; render() } })
+                add(chip("DOWN") { if (i < work.size - 1) { val t = work[i]; work[i] = work[i + 1]; work[i + 1] = t; render() } })
+                add(chip("DELETE") { if (work.size > 1) { work.removeAt(i); render() } else Toast.makeText(this, "Keep at least one task", Toast.LENGTH_SHORT).show() })
+                val hs = HorizontalScrollView(this); hs.isHorizontalScrollBarEnabled = false; hs.addView(row)
+                card.addView(hs)
+                val l = lp(-1, -2); l.bottomMargin = dp(10); col.addView(card, l)
+            }
+            val foot = LinearLayout(this); foot.orientation = LinearLayout.HORIZONTAL
+            fun fadd(t: TextView) { val l = lp(-2, -2); l.rightMargin = dp(8); foot.addView(t, l) }
+            fadd(chip("+ ADD TASK") {
+                val e = work.last().end
+                work.add(Raw("New task", e, (e + 60) % 1440)); render()
+            })
+            fadd(chip("RESET DEFAULT") {
+                AlertDialog.Builder(this).setMessage("Restore the original routine?")
+                    .setPositiveButton("Restore") { _, _ -> Plan.reset(this); work = ArrayList(Plan.raw.map { Raw(it.name, it.start, it.end) }); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+            fadd(chip("SAVE ROUTINE") {
+                if (work.any { it.name.isBlank() }) Toast.makeText(this, "Every task needs a name", Toast.LENGTH_SHORT).show()
+                else { Plan.save(this, work); Toast.makeText(this, "Routine saved", Toast.LENGTH_SHORT).show() }
+            })
+            val fs = HorizontalScrollView(this); fs.isHorizontalScrollBarEnabled = false; fs.addView(foot)
+            col.addView(fs)
+        }
+        render()
+        return sv
     }
 
     private fun setWall() {

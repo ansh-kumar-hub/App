@@ -6,5 +6,16 @@ object Store {
     fun on(c: Context, k: String) = p(c).getBoolean(k, false)
     fun set(c: Context, k: String, v: Boolean) = p(c).edit().putBoolean(k, v).apply()
     fun flip(c: Context, k: String) = set(c, k, !on(c, k))
-    fun clear(c: Context) = p(c).edit().clear().apply()
+    // clears ticks only; the saved routine is kept
+    fun clear(c: Context) {
+        val sp = p(c); val e = sp.edit()
+        for (k in sp.all.keys) if (k != "routine") e.remove(k)
+        e.apply()
+    }
+    fun routine(c: Context): String? = p(c).getString("routine", null)
+    fun setRoutine(c: Context, s: String?) {
+        val e = p(c).edit()
+        if (s == null) e.remove("routine") else e.putString("routine", s)
+        e.apply()
+    }
 }

@@ -163,6 +163,7 @@ class Renderer(private val ctx: Context) {
 
     fun draw(c: Canvas, W: Float, H: Float) {
         hits.clear()
+        Plan.load(ctx)
         val u = minOf(W, H)
         bg(c, W, H, u)
         when (mode) { 0 -> list(c, W, H, u); 1 -> month(c, W, H, u); else -> plan(c, W, H, u) }
