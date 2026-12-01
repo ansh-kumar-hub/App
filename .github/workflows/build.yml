@@ -5,8 +5,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Show files
-        run: find . -not -path './.git*' | head -60
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v3
@@ -16,6 +14,13 @@ jobs:
           D=$(dirname "$(find . -name settings.gradle -not -path './.git/*' | head -1)")
           echo "Building in $D"
           cd "$D"
+          echo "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" | base64 -d > anssh.jks
+          python3 - <<'PY'
+          s = open('app/build.gradle').read()
+          if 'signingConfigs' not in s:
+              s = s.replace("defaultConfig {", "signingConfigs { debug { storeFile file('../anssh.jks'); storePassword 'anssh123'; keyAlias 'anssh'; keyPassword 'anssh123' } }\n  defaultConfig {", 1)
+          open('app/build.gradle', 'w').write(s)
+          PY
           gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with: { name: ANSSH-apk, path: '**/app-debug.apk' }
