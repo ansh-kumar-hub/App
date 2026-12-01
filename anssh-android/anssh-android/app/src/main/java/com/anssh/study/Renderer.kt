@@ -24,6 +24,7 @@ class Renderer(private val ctx: Context) {
     private val amber = 0xFFFFC66B.toInt()
     private val red = 0xFFFF6B6B.toInt()
     private val teal = 0xFF5EE0D0.toInt()
+    private val cyan = 0xFF4DE8FF.toInt()
     private val pastel = intArrayOf(0xFFFF9EC4.toInt(), 0xFF8EC5FF.toInt(), 0xFF9BE8A8.toInt(), 0xFFFFD98A.toInt(), 0xFFC6A8FF.toInt())
     private val fLight: Typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
     private val fMed: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -164,7 +165,7 @@ class Renderer(private val ctx: Context) {
         hits.clear()
         val u = minOf(W, H)
         bg(c, W, H, u)
-        if (mode == 0) list(c, W, H, u) else month(c, W, H, u)
+        when (mode) { 0 -> list(c, W, H, u); 1 -> month(c, W, H, u); else -> plan(c, W, H, u) }
     }
 
     // ---------- clock + header; returns the content area ----------
@@ -181,13 +182,14 @@ class Renderer(private val ctx: Context) {
         val ap = if (h24) "" else SimpleDateFormat("a", Locale.US).format(now).uppercase()
         val dateS = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).format(now)
         val m = u * .045f; val bh = u * .05f
-        val nav = if (mode == 0) listOf("<", ">", "TODAY", "MONTH") else listOf("LIST")
+        val nav = when (mode) { 0 -> listOf("<", ">", "TODAY", "MONTH", "PLAN"); 1 -> listOf("LIST", "PLAN"); else -> listOf("LIST", "MONTH") }
         fun go(l: String) {
             when (l) {
                 "<" -> { if (day > 1) day--; auto = false }
                 ">" -> { if (day < 32) day++; auto = false }
                 "TODAY" -> { day = Data.todayDay(); auto = true }
                 "MONTH" -> { mode = 1 }
+                "PLAN" -> { mode = 2 }
                 else -> { mode = 0; auto = false }
             }
         }
@@ -238,7 +240,8 @@ class Renderer(private val ctx: Context) {
     private fun list(c: Canvas, W: Float, H: Float, u: Float) {
         val secs = Data.tasks(day); val land = W >= H
         val all = secs.flatMap { it.items }; val done = all.count { Store.on(ctx, it.second) }
-        val R = chrome(c, W, H, u, if (day <= 31) "DEC $day" else "JAN 2027", if (day <= 31) dow(day).uppercase() else "TESTS AND PAPERS", done, all.size)
+        val R0 = chrome(c, W, H, u, if (day <= 31) "DEC $day" else "JAN 2027", if (day <= 31) dow(day).uppercase() else "TESTS AND PAPERS", done, all.size)
+        val R = alphaCard(c, R0, u, land)
         val cols = if (land) 2 else 1; val gapC = u * .025f
         val cw = (R.width() - gapC * (cols - 1)) / cols
         val colOf = IntArray(secs.size)
@@ -286,6 +289,141 @@ class Renderer(private val ctx: Context) {
         var fs = minOf(cw / 15f, H * .042f)
         while (fs > 11f && lay(fs, true) > R.bottom) fs -= 2f
         lay(fs, false)
+    }
+
+    // ---------- ALPHA robot ----------
+    private fun drawAlpha(c: Canvas, x: Float, y0: Float, S: Float, mood: Int) {
+        val bob = if (Calendar.getInstance().get(Calendar.MINUTE) % 2 == 0) 0f else S * .012f
+        val y = y0 - bob
+        fun r(l: Float, t: Float, rt: Float, b: Float) = RectF(x + l * S, y + t * S, x + rt * S, y + b * S)
+        fun vg(rc: RectF, a: Int, b: Int) { p.style = Paint.Style.FILL; p.shader = LinearGradient(0f, rc.top, 0f, rc.bottom, a, b, Shader.TileMode.CLAMP) }
+        fun solid(col: Int) { p.shader = null; p.style = Paint.Style.FILL; p.color = col }
+        glow(c, x + S * .5f, y0 + S * .95f, S * .34f, 0x3300E5FF)
+        solid(0x55000000); c.drawOval(r(.33f, .925f, .67f, .965f), p)
+        for (sd in 0..1) {
+            val left = sd == 0
+            c.save()
+            c.rotate(if (left) 14f else -14f, x + (if (left) .245f else .755f) * S, y + .49f * S)
+            val a = if (left) r(.19f, .48f, .30f, .78f) else r(.70f, .48f, .81f, .78f)
+            vg(a, 0xFFE4E7F0.toInt(), 0xFFB4BBCE.toInt())
+            c.drawRoundRect(a, S * .055f, S * .055f, p)
+            c.restore()
+        }
+        val b = r(.27f, .44f, .73f, .86f); vg(b, 0xFFF4F6FB.toInt(), 0xFFBCC3D5.toInt()); c.drawOval(b, p)
+        path.reset()
+        path.moveTo(x + .29f * S, y + .63f * S); path.lineTo(x + .39f * S, y + .65f * S); path.lineTo(x + .41f * S, y + .68f * S)
+        path.lineTo(x + .60f * S, y + .68f * S); path.lineTo(x + .62f * S, y + .65f * S); path.lineTo(x + .71f * S, y + .63f * S)
+        p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = S * .008f; p.color = 0x66707A98
+        c.drawPath(path, p)
+        solid(0x66FFFFFF); c.drawOval(r(.31f, .49f, .37f, .60f), p)
+        solid(0xFFA9B0C4.toInt()); c.drawRoundRect(r(.42f, .40f, .58f, .47f), S * .03f, S * .03f, p)
+        solid(0xFFC3C9DA.toInt())
+        c.drawRoundRect(r(.15f, .20f, .22f, .33f), S * .03f, S * .03f, p); c.drawRoundRect(r(.78f, .20f, .85f, .33f), S * .03f, S * .03f, p)
+        val h = r(.20f, .12f, .80f, .43f); vg(h, 0xFFF8F9FD.toInt(), 0xFFC7CCDD.toInt()); c.drawRoundRect(h, S * .1f, S * .1f, p)
+        solid(0xFFE2E5EF.toInt()); c.drawRoundRect(r(.40f, .075f, .60f, .125f), S * .025f, S * .025f, p)
+        solid(0xFFAEB5C8.toInt()); c.drawRoundRect(r(.23f, .15f, .77f, .40f), S * .07f, S * .07f, p)
+        val sc = r(.245f, .165f, .755f, .385f)
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(x + .5f * S, y + .27f * S, S * .3f, 0xFF1E3E5C.toInt(), 0xFF0A1422.toInt(), Shader.TileMode.CLAMP)
+        c.drawRoundRect(sc, S * .06f, S * .06f, p)
+        p.shader = null
+        val ey = y + .27f * S; val er = S * .034f
+        for (sx in listOf(.38f, .62f)) {
+            val ex = x + sx * S
+            when (mood) {
+                1 -> { p.style = Paint.Style.STROKE; p.strokeWidth = S * .014f; p.strokeCap = Paint.Cap.ROUND; p.color = cyan
+                       c.drawArc(RectF(ex - er, ey - er * .6f, ex + er, ey + er * 1.4f), 180f, 180f, false, p); p.strokeCap = Paint.Cap.BUTT }
+                2 -> { solid(cyan); c.drawCircle(ex, ey, er * .8f, p) }
+                3 -> { p.style = Paint.Style.STROKE; p.strokeWidth = S * .014f; p.strokeCap = Paint.Cap.ROUND; p.color = cyan
+                       c.drawLine(ex - er, ey, ex + er, ey, p); p.strokeCap = Paint.Cap.BUTT }
+                else -> { solid(cyan); c.drawArc(RectF(ex - er, ey - er, ex + er, ey + er), 180f, 180f, true, p) }
+            }
+        }
+        val mx = x + .5f * S; val my = y + .315f * S
+        when (mood) {
+            0 -> { solid(cyan); c.drawArc(RectF(mx - S * .03f, my - S * .03f, mx + S * .03f, my + S * .03f), 0f, 180f, true, p) }
+            1 -> { solid(cyan); c.drawArc(RectF(mx - S * .045f, my - S * .045f, mx + S * .045f, my + S * .045f), 0f, 180f, true, p) }
+            else -> { p.style = Paint.Style.STROKE; p.strokeWidth = S * .012f; p.strokeCap = Paint.Cap.ROUND; p.color = cyan
+                      c.drawLine(mx - S * .03f, my + S * .01f, mx + S * .03f, my + S * .01f, p); p.strokeCap = Paint.Cap.BUTT }
+        }
+        if (mood == 2) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = S * .012f; p.strokeCap = Paint.Cap.ROUND; p.color = cyan
+            c.drawLine(x + .33f * S, y + .205f * S, x + .42f * S, y + .225f * S, p)
+            c.drawLine(x + .67f * S, y + .205f * S, x + .58f * S, y + .225f * S, p)
+            p.strokeCap = Paint.Cap.BUTT
+        }
+        if (mood == 3) {
+            text(c, "Z", x + .80f * S, y + .12f * S, S * .10f, cyan, fBold)
+            text(c, "z", x + .89f * S, y + .05f * S, S * .07f, cyan, fBold)
+        }
+        p.style = Paint.Style.FILL
+    }
+
+    private fun alphaCard(c: Canvas, R: RectF, u: Float, land: Boolean): RectF {
+        val nw = Plan.now(); val cur = nw.cur
+        val hA = if (land) minOf(u * .22f, R.height() * .27f) else u * .27f
+        val card = RectF(R.left, R.top, R.right, R.top + hA)
+        glass(c, card, hA * .2f, 0x22)
+        val mood = if (cur == null) 3 else if (cur.kind == 1) 1 else if (cur.kind == 2) 2 else 0
+        val rs = hA * .94f
+        drawAlpha(c, card.left + hA * .05f, card.top + (hA - rs) / 2, rs, mood)
+        val tx = card.left + rs + hA * .14f; val mw = card.right - hA * .12f - tx
+        val hd = "ALPHA  -  NOW"
+        text(c, hd, tx, card.top + hA * .22f, fitSize(hd, hA * .11f, mw, fMed, .16f), cyan, fMed, ls = .16f)
+        val name = cur?.name ?: "No task scheduled"
+        text(c, name, tx, card.top + hA * .47f, fitSize(name, hA * .24f, mw, fBold), white, fBold)
+        val info = if (cur != null) Plan.fmt(cur.start) + " - " + Plan.fmt(cur.end) + "   " + Plan.dur(nw.minsLeft) + " left" else "Next task starts in " + Plan.dur(nw.untilNext)
+        text(c, info, tx, card.top + hA * .63f, fitSize(info, hA * .12f, mw, fReg), lav)
+        val by = card.top + hA * .70f; val bh = hA * .055f
+        p.shader = null; p.style = Paint.Style.FILL; p.color = 0x26FFFFFF
+        c.drawRoundRect(RectF(tx, by, tx + mw, by + bh), bh / 2, bh / 2, p)
+        if (cur != null && nw.frac > 0f) {
+            p.shader = LinearGradient(tx, 0f, tx + mw, 0f, cyan, violet, Shader.TileMode.CLAMP)
+            c.drawRoundRect(RectF(tx, by, tx + mw * nw.frac, by + bh), bh / 2, bh / 2, p); p.shader = null
+        }
+        val nx = "NEXT   " + Plan.fmt(nw.next.start) + "   " + nw.next.name
+        text(c, nx, tx, card.top + hA * .90f, fitSize(nx, hA * .115f, mw, fReg), 0xCCFFFFFF.toInt())
+        return RectF(R.left, R.top + hA + u * .02f, R.right, R.bottom)
+    }
+
+    private fun slotAccent(s: Slot): Int = when {
+        s.name.contains("Break") -> green
+        s.name.contains("Chemistry") || s.name.startsWith("IOC") || s.name.startsWith("OC") -> pink
+        s.name.contains("Maths") -> violet
+        s.name.contains("Physics") -> blue
+        s.name.contains("Paper") -> amber
+        else -> teal
+    }
+
+    // ---------- timetable view ----------
+    private fun plan(c: Canvas, W: Float, H: Float, u: Float) {
+        val all = Data.tasks(day).flatMap { it.items }; val done = all.count { Store.on(ctx, it.second) }
+        val R0 = chrome(c, W, H, u, "TIMETABLE", "DAILY PLAN", done, all.size)
+        val R = alphaCard(c, R0, u, W >= H)
+        val nw = Plan.now(); val n = Plan.slots.size
+        glass(c, R, u * .03f, 0x1C)
+        val pd = u * .02f; val rh = (R.height() - 2 * pd) / n
+        val fs = minOf(rh * .5f, R.width() / 34f)
+        val tx = R.left + pd * 1.5f + fs * 1.2f
+        val nx = tx + tw("12:30 AM - 12:30 AM", fs) + fs * 1.5f
+        for ((i, s) in Plan.slots.withIndex()) {
+            val y = R.top + pd + rh * i; val ac = slotAccent(s)
+            val cur = nw.cur === s; val past = nw.t >= s.end
+            if (cur) {
+                val rr = RectF(R.left + pd * .6f, y + rh * .06f, R.right - pd * .6f, y + rh * .94f)
+                p.shader = null; p.style = Paint.Style.FILL; p.color = (0x33 shl 24) or (ac and 0xFFFFFF)
+                c.drawRoundRect(rr, rh * .3f, rh * .3f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = u * .003f; p.color = ac
+                c.drawRoundRect(rr, rh * .3f, rh * .3f, p); p.style = Paint.Style.FILL
+            }
+            val a = if (past) 0x77 else 0xFF
+            p.shader = null; p.style = Paint.Style.FILL; p.color = (a shl 24) or (ac and 0xFFFFFF)
+            c.drawCircle(R.left + pd * 1.5f + fs * .3f, y + rh * .5f, fs * .26f, p)
+            val by = y + rh * .5f + fs * .35f
+            text(c, Plan.fmt(s.start) + " - " + Plan.fmt(s.end), tx, by, fs, if (past) 0x88C9B3FF.toInt() else lav)
+            text(c, s.name, nx, by, fs, if (past) 0x88FFFFFF.toInt() else white, if (cur) fBold else fReg)
+            if (cur) text(c, "NOW", R.right - pd * 1.5f, by, fs * .8f, ac, fBold, Paint.Align.RIGHT, .12f)
+        }
     }
 
     // ---------- month overview ----------
