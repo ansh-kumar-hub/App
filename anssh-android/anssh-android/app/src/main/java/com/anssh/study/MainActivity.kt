@@ -5,10 +5,12 @@ import android.app.TimePickerDialog
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -37,9 +39,9 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(w, h)
 
-    private fun shape(col: Int, r: Float, stroke: Int = 0): GradientDrawable {
+    private fun shape(col: Int, r: Float, stroke: Int = 0, sw: Int = 1): GradientDrawable {
         val g = GradientDrawable(); g.setColor(col); g.cornerRadius = r * resources.displayMetrics.density
-        if (stroke != 0) g.setStroke(dp(1), stroke)
+        if (stroke != 0) g.setStroke(dp(sw), stroke)
         return g
     }
 
@@ -78,30 +80,38 @@ class MainActivity : Activity() {
         root.addView(frame, flp)
         val bar = LinearLayout(this); bar.orientation = LinearLayout.HORIZONTAL
         bar.setBackgroundColor(0xFF140C2E.toInt()); bar.setPadding(dp(6), dp(6), dp(6), dp(6))
-        val names = listOf("HOME", "TASKS", "ROUTINE", "WALLPAPER")
+        val names = listOf("HOME", "TASKS", "ROUTINE", "INSIGHTS", "SETTINGS")
         tabs = names.mapIndexed { i, n ->
-            val t = label(n, 12f, lav, true)
+            val t = label(n, 10.5f, lav, true)
             t.gravity = Gravity.CENTER; t.setPadding(0, dp(12), 0, dp(12))
-            t.setOnClickListener { if (i == 3) setWall() else select(i) }
+            t.setOnClickListener { select(i) }
             t
         }
         for (t in tabs) { val l = lp(0, -2); l.weight = 1f; bar.addView(t, l) }
         root.addView(bar, lp(-1, -2))
         setContentView(root)
+        Reminders.channel(this); Reminders.schedule(this)
         select(0)
     }
 
     private fun select(i: Int) {
         for ((k, t) in tabs.withIndex()) {
             if (k == i) { t.background = shape(0x44B9A2FF, 14f); t.setTextColor(Color.WHITE) }
-            else { t.background = null; t.setTextColor(if (k == 3) cyan else lav) }
+            else { t.background = null; t.setTextColor(lav) }
         }
         frame.removeAllViews()
         when (i) {
             0 -> frame.addView(WallView(this))
             1 -> frame.addView(tasksView())
-            else -> frame.addView(routineView())
+            2 -> frame.addView(routineView())
+            3 -> frame.addView(StatsView(this))
+            else -> frame.addView(settingsView())
         }
+    }
+
+    private fun cheer() {
+        val all = Data.tasks(day).flatMap { it.items }
+        Sfx.play(this, if (all.all { Store.on(this, it.second) }) "fanfare" else "pop")
     }
 
     // ---------- checklist screen ----------
@@ -134,7 +144,7 @@ class MainActivity : Activity() {
                 val cb = CheckBox(this)
                 cb.text = item.first; cb.setTextColor(Color.WHITE); cb.textSize = 15f
                 cb.buttonTintList = ColorStateList.valueOf(a); cb.isChecked = Store.on(this, k)
-                cb.setOnCheckedChangeListener { _, v -> Store.set(this, k, v); refresh() }
+                cb.setOnCheckedChangeListener { _, v -> Store.set(this, k, v); refresh(); if (v) cheer() }
                 card.addView(cb)
             }
             val l = lp(-1, -2); l.bottomMargin = dp(10)
@@ -189,17 +199,62 @@ class MainActivity : Activity() {
             })
             fadd(chip("RESET DEFAULT") {
                 AlertDialog.Builder(this).setMessage("Restore the original routine?")
-                    .setPositiveButton("Restore") { _, _ -> Plan.reset(this); work = ArrayList(Plan.raw.map { Raw(it.name, it.start, it.end) }); render() }
+                    .setPositiveButton("Restore") { _, _ -> Plan.reset(this); Reminders.schedule(this); work = ArrayList(Plan.raw.map { Raw(it.name, it.start, it.end) }); render() }
                     .setNegativeButton("Cancel", null).show()
             })
             fadd(chip("SAVE ROUTINE") {
                 if (work.any { it.name.isBlank() }) Toast.makeText(this, "Every task needs a name", Toast.LENGTH_SHORT).show()
-                else { Plan.save(this, work); Toast.makeText(this, "Routine saved", Toast.LENGTH_SHORT).show() }
+                else { Plan.save(this, work); Reminders.schedule(this); Toast.makeText(this, "Routine saved", Toast.LENGTH_SHORT).show() }
             })
             val fs = HorizontalScrollView(this); fs.isHorizontalScrollBarEnabled = false; fs.addView(foot)
             col.addView(fs)
         }
         render()
+        return sv
+    }
+
+    // ---------- settings ----------
+    private fun settingsView(): View {
+        val sv = ScrollView(this); val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(14), dp(14), dp(14), dp(24)); sv.addView(col)
+        col.addView(label("Settings", 22f, Color.WHITE, true))
+        val wl = lp(-1, -2); wl.topMargin = dp(12); wl.bottomMargin = dp(18)
+        col.addView(chip("SET AS LIVE WALLPAPER (HOME SCREEN)") { setWall() }, wl)
+        col.addView(label("THEME", 11f, lav, true))
+        val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.setPadding(0, dp(8), 0, dp(8))
+        val cur = Store.num(this, "theme", 0)
+        for (t in 0..3) {
+            val cell = LinearLayout(this); cell.orientation = LinearLayout.VERTICAL; cell.gravity = Gravity.CENTER_HORIZONTAL
+            val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP; iv.setImageBitmap(Themes.thumb(this, t))
+            val box = FrameLayout(this); box.setPadding(dp(3), dp(3), dp(3), dp(3))
+            box.background = if (t == cur) shape(0x00000000, 12f, cyan, 3) else shape(0x00000000, 12f, 0x33FFFFFF, 1)
+            box.addView(iv, FrameLayout.LayoutParams(dp(130), dp(82)))
+            cell.addView(box); cell.addView(label(Themes.names[t], 11f, if (t == cur) Color.WHITE else lav))
+            cell.setOnClickListener {
+                Store.setNum(this, "theme", t)
+                Toast.makeText(this, Themes.names[t] + " applied", Toast.LENGTH_SHORT).show(); select(4)
+            }
+            val l = lp(-2, -2); l.rightMargin = dp(10); row.addView(cell, l)
+        }
+        val hs = HorizontalScrollView(this); hs.isHorizontalScrollBarEnabled = false; hs.addView(row); col.addView(hs)
+        val sp = label("ALERTS AND SOUND", 11f, lav, true); sp.setPadding(0, dp(14), 0, dp(4)); col.addView(sp)
+        val rem = Switch(this); rem.text = "ALPHA reminder when each task starts"; rem.setTextColor(Color.WHITE)
+        rem.isChecked = Store.flag(this, "remind", false)
+        rem.setOnCheckedChangeListener { _, v ->
+            Store.setFlag(this, "remind", v)
+            if (v && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 11)
+            Reminders.channel(this); Reminders.schedule(this)
+        }
+        col.addView(rem, lp(-1, dp(52)))
+        val snd = Switch(this); snd.text = "Tick sounds and celebration"; snd.setTextColor(Color.WHITE)
+        snd.isChecked = Store.flag(this, "sound", true)
+        snd.setOnCheckedChangeListener { _, v -> Store.setFlag(this, "sound", v) }
+        col.addView(snd, lp(-1, dp(52)))
+        val tl = lp(-2, -2); tl.topMargin = dp(8)
+        col.addView(chip("PLAY ALPHA CHIME") { Sfx.play(this, "chime", true) }, tl)
+        val nt = label("Reminders ring at the start time of every task in your routine. Allow notifications if Android asks.", 12f, lav)
+        nt.setPadding(0, dp(12), 0, 0); col.addView(nt)
         return sv
     }
 

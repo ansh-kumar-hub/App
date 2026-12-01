@@ -31,6 +31,12 @@ class Renderer(private val ctx: Context) {
     private val fReg: Typeface = Typeface.DEFAULT
     private val fBold: Typeface = Typeface.DEFAULT_BOLD
 
+    private fun cheer(k: String) {
+        if (!Store.on(ctx, k)) return
+        val all = Data.tasks(day).flatMap { it.items }
+        Sfx.play(ctx, if (all.all { Store.on(ctx, it.second) }) "fanfare" else "pop")
+    }
+
     fun tap(x: Float, y: Float): Boolean {
         for (h in hits.reversed()) if (h.r.contains(x, y)) { h.fn(); return true }
         return false
@@ -137,12 +143,22 @@ class Renderer(private val ctx: Context) {
     }
 
     private fun bg(c: Canvas, W: Float, H: Float, u: Float) {
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f, 0f, W, H, intArrayOf(0xFF0B0720.toInt(), 0xFF1A0F3F.toInt(), 0xFF2E1A6B.toInt()), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, W, H, p); p.shader = null
-        glow(c, W * .9f, H * .05f, u * .8f, 0x668B5CF6)
-        glow(c, W * .02f, H * 1.0f, u * .75f, 0x55EC4899)
-        glow(c, W * .55f, H * .55f, u * .9f, 0x226366F1)
+        val bmp = Themes.bitmap(ctx, Store.num(ctx, "theme", 0), W >= H, W.toInt(), H.toInt())
+        p.style = Paint.Style.FILL; p.shader = null
+        if (bmp != null) {
+            val sc = maxOf(W / bmp.width, H / bmp.height)
+            val sw = W / sc; val sh = H / sc
+            val src = Rect(((bmp.width - sw) / 2).toInt(), ((bmp.height - sh) / 2).toInt(), ((bmp.width + sw) / 2).toInt(), ((bmp.height + sh) / 2).toInt())
+            p.isFilterBitmap = true
+            c.drawBitmap(bmp, src, RectF(0f, 0f, W, H), p)
+            p.color = 0x66000000; c.drawRect(0f, 0f, W, H, p)
+        } else {
+            p.shader = LinearGradient(0f, 0f, W, H, intArrayOf(0xFF0B0720.toInt(), 0xFF1A0F3F.toInt(), 0xFF2E1A6B.toInt()), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, W, H, p); p.shader = null
+            glow(c, W * .9f, H * .05f, u * .8f, 0x668B5CF6)
+            glow(c, W * .02f, H * 1.0f, u * .75f, 0x55EC4899)
+            glow(c, W * .55f, H * .55f, u * .9f, 0x226366F1)
+        }
         molecule(c, W * .80f, H * .84f, u * .10f)
         molecule(c, W * .06f, H * .30f, u * .07f)
     }
@@ -279,7 +295,7 @@ class Renderer(private val ctx: Context) {
                             text(c, l, tx, by, fs, tc)
                             if (d) { p.style = Paint.Style.STROKE; p.strokeWidth = fs * .06f; p.color = tc; c.drawLine(tx, by - fs * .3f, tx + tw(l, fs), by - fs * .3f, p); p.style = Paint.Style.FILL }
                         }
-                        hits.add(Hit(RectF(X, y - fs * .1f, X + cw, y + lh * n + fs * .1f)) { Store.flip(ctx, k) })
+                        hits.add(Hit(RectF(X, y - fs * .1f, X + cw, y + lh * n + fs * .1f)) { Store.flip(ctx, k); cheer(k) })
                         y += lh * n + fs * .25f
                     }
                 }
