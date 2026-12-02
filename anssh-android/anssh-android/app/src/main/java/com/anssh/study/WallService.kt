@@ -24,6 +24,12 @@ class WallService : WallpaperService() {
             }
         }
 
+        private val animTick = object : Runnable {
+            override fun run() {
+                if (Store.flag(this@WallService, "anim", true)) { draw(); hd.postDelayed(this, 125L) }
+            }
+        }
+
         private fun schedule() {
             hd.removeCallbacks(clockTick)
             hd.postDelayed(clockTick, 60000L - System.currentTimeMillis() % 60000L + 50L)
@@ -31,15 +37,15 @@ class WallService : WallpaperService() {
 
         override fun onCreate(sh: SurfaceHolder) { super.onCreate(sh); setTouchEventsEnabled(true) }
 
-        override fun onDestroy() { hd.removeCallbacks(clockTick); super.onDestroy() }
+        override fun onDestroy() { hd.removeCallbacks(clockTick); hd.removeCallbacks(animTick); super.onDestroy() }
 
         override fun onSurfaceChanged(sh: SurfaceHolder, f: Int, width: Int, height: Int) {
             super.onSurfaceChanged(sh, f, width, height); w = width; h = height; draw()
         }
 
         override fun onVisibilityChanged(v: Boolean) {
-            hd.removeCallbacks(clockTick)
-            if (v) { if (r.auto) r.day = Data.todayDay(); draw(); schedule() }
+            hd.removeCallbacks(clockTick); hd.removeCallbacks(animTick)
+            if (v) { if (r.auto) r.day = Data.todayDay(); draw(); schedule(); hd.postDelayed(animTick, 125L) }
         }
 
         override fun onTouchEvent(e: MotionEvent) { if (e.action == MotionEvent.ACTION_UP) tap(e.x, e.y) }

@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 
 object Themes {
-    val names = listOf("Violet Night", "Aurora", "Ocean Deep", "Sunset Ember")
+    val names = listOf("Violet Night", "Aurora", "Ocean Deep", "Sunset Ember", "Neon Grid", "Galaxy Dust", "Forest Mist", "Golden Hour", "Arctic Ice", "Crimson Void", "Cyber Teal", "Midnight Rose", "Solar Flare", "Deep Space", "Lavender Haze", "Matrix Hex")
     private var cache: Bitmap? = null
     private var ck = ""
 

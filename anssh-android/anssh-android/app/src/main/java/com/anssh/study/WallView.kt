@@ -20,7 +20,7 @@ class WallView(ctx: Context) : View(ctx) {
         c.drawColor(0xFF0B0720.toInt())
         r.draw(c, width.toFloat(), height.toFloat())
         removeCallbacks(tickR)
-        postDelayed(tickR, 60000L - System.currentTimeMillis() % 60000L + 50L)
+        postDelayed(tickR, if (Store.flag(context, "anim", true)) 100L else 60000L - System.currentTimeMillis() % 60000L + 50L)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

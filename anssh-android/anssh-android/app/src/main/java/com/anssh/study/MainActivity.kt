@@ -80,9 +80,9 @@ class MainActivity : Activity() {
         root.addView(frame, flp)
         val bar = LinearLayout(this); bar.orientation = LinearLayout.HORIZONTAL
         bar.setBackgroundColor(0xFF140C2E.toInt()); bar.setPadding(dp(6), dp(6), dp(6), dp(6))
-        val names = listOf("HOME", "TASKS", "ROUTINE", "INSIGHTS", "SETTINGS")
+        val names = listOf("HOME", "TASKS", "FOCUS", "ROUTINE", "INSIGHTS", "SETTINGS")
         tabs = names.mapIndexed { i, n ->
-            val t = label(n, 10.5f, lav, true)
+            val t = label(n, 9.5f, lav, true)
             t.gravity = Gravity.CENTER; t.setPadding(0, dp(12), 0, dp(12))
             t.setOnClickListener { select(i) }
             t
@@ -103,8 +103,9 @@ class MainActivity : Activity() {
         when (i) {
             0 -> frame.addView(WallView(this))
             1 -> frame.addView(tasksView())
-            2 -> frame.addView(routineView())
-            3 -> frame.addView(StatsView(this))
+            2 -> frame.addView(FocusView(this))
+            3 -> frame.addView(routineView())
+            4 -> frame.addView(StatsView(this))
             else -> frame.addView(settingsView())
         }
     }
@@ -223,7 +224,7 @@ class MainActivity : Activity() {
         col.addView(label("THEME", 11f, lav, true))
         val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.setPadding(0, dp(8), 0, dp(8))
         val cur = Store.num(this, "theme", 0)
-        for (t in 0..3) {
+        for (t in 0 until Themes.names.size) {
             val cell = LinearLayout(this); cell.orientation = LinearLayout.VERTICAL; cell.gravity = Gravity.CENTER_HORIZONTAL
             val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP; iv.setImageBitmap(Themes.thumb(this, t))
             val box = FrameLayout(this); box.setPadding(dp(3), dp(3), dp(3), dp(3))
@@ -232,7 +233,7 @@ class MainActivity : Activity() {
             cell.addView(box); cell.addView(label(Themes.names[t], 11f, if (t == cur) Color.WHITE else lav))
             cell.setOnClickListener {
                 Store.setNum(this, "theme", t)
-                Toast.makeText(this, Themes.names[t] + " applied", Toast.LENGTH_SHORT).show(); select(4)
+                Toast.makeText(this, Themes.names[t] + " applied", Toast.LENGTH_SHORT).show(); select(5)
             }
             val l = lp(-2, -2); l.rightMargin = dp(10); row.addView(cell, l)
         }
@@ -251,6 +252,14 @@ class MainActivity : Activity() {
         snd.isChecked = Store.flag(this, "sound", true)
         snd.setOnCheckedChangeListener { _, v -> Store.setFlag(this, "sound", v) }
         col.addView(snd, lp(-1, dp(52)))
+        val an = Switch(this); an.text = "Live animation (ALPHA and particles) - uses more battery"; an.setTextColor(Color.WHITE)
+        an.isChecked = Store.flag(this, "anim", true)
+        an.setOnCheckedChangeListener { _, v -> Store.setFlag(this, "anim", v) }
+        col.addView(an, lp(-1, dp(56)))
+        val vo = Switch(this); vo.text = "ALPHA speaks the task with reminders"; vo.setTextColor(Color.WHITE)
+        vo.isChecked = Store.flag(this, "voice", true)
+        vo.setOnCheckedChangeListener { _, v -> Store.setFlag(this, "voice", v) }
+        col.addView(vo, lp(-1, dp(52)))
         val tl = lp(-2, -2); tl.topMargin = dp(8)
         col.addView(chip("PLAY ALPHA CHIME") { Sfx.play(this, "chime", true) }, tl)
         val nt = label("Reminders ring at the start time of every task in your routine. Allow notifications if Android asks.", 12f, lav)

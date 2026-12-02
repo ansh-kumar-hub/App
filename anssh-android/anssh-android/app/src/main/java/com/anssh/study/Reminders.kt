@@ -10,20 +10,27 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import java.util.Calendar
 
 object Reminders {
-    const val CH = "alpha_reminders"
+    private val ids = listOf("alpha_s1", "alpha_b1", "alpha_t1")
+    private val snd = listOf("study_alert", "break_alert", "test_alert")
+    private val titles = listOf("ALPHA study alerts", "ALPHA break alerts", "ALPHA mock test alerts")
 
-    fun sound(ctx: Context): Uri = Uri.parse("android.resource://" + ctx.packageName + "/raw/chime")
+    fun sound(ctx: Context, kind: Int): Uri = Uri.parse("android.resource://" + ctx.packageName + "/raw/" + snd[kind])
+    fun chId(kind: Int): String = ids[kind]
 
     fun channel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (nm.getNotificationChannel(CH) != null) return
-        val ch = NotificationChannel(CH, "ALPHA reminders", NotificationManager.IMPORTANCE_HIGH)
-        ch.setSound(sound(ctx), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-        nm.createNotificationChannel(ch)
+        for (k in 0..2) {
+            if (nm.getNotificationChannel(ids[k]) != null) continue
+            val ch = NotificationChannel(ids[k], titles[k], NotificationManager.IMPORTANCE_HIGH)
+            ch.setSound(sound(ctx, k), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            nm.createNotificationChannel(ch)
+        }
     }
 
     private fun nextStart(): Long? {
@@ -56,22 +63,27 @@ object Reminders {
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
-        if (i.action != Intent.ACTION_BOOT_COMPLETED && Store.flag(ctx, "remind", false)) {
-            Plan.load(ctx)
-            val cur = Plan.now().cur
-            if (cur != null) {
-                Reminders.channel(ctx)
-                val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-                val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, Reminders.CH) else Notification.Builder(ctx)
-                b.setSmallIcon(android.R.drawable.ic_menu_agenda)
-                b.setContentTitle("ALPHA: " + cur.name)
-                b.setContentText(Plan.fmt(cur.start) + " - " + Plan.fmt(cur.end) + "  |  starting now")
-                b.setAutoCancel(true); b.setContentIntent(open)
-                if (Build.VERSION.SDK_INT < 26) b.setSound(Reminders.sound(ctx))
-                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                try { nm.notify(1, b.build()) } catch (e: Exception) { }
-            }
-        }
         Reminders.schedule(ctx)
+        if (i.action == Intent.ACTION_BOOT_COMPLETED || !Store.flag(ctx, "remind", false)) return
+        Plan.load(ctx)
+        val cur = Plan.now().cur ?: return
+        Reminders.channel(ctx)
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, Reminders.chId(cur.kind)) else Notification.Builder(ctx)
+        b.setSmallIcon(android.R.drawable.ic_menu_agenda)
+        b.setContentTitle("ALPHA: " + cur.name)
+        b.setContentText(Plan.fmt(cur.start) + " - " + Plan.fmt(cur.end) + "  |  starting now")
+        b.setAutoCancel(true); b.setContentIntent(open)
+        if (Build.VERSION.SDK_INT < 26) b.setSound(Reminders.sound(ctx, cur.kind))
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try { nm.notify(1, b.build()) } catch (e: Exception) { }
+        if (Store.flag(ctx, "voice", true)) {
+            val pr = goAsync(); var fin = false
+            val finish: () -> Unit = { if (!fin) { fin = true; try { pr.finish() } catch (e: Exception) { } } }
+            val msg = "Alpha here. " + cur.name + " starts now. " + Plan.dur(cur.end - cur.start) + " on the clock."
+            val h = Handler(Looper.getMainLooper())
+            h.postDelayed({ Voice.say(ctx, msg) { finish() } }, 1800L)
+            h.postDelayed({ finish() }, 9000L)
+        }
     }
 }

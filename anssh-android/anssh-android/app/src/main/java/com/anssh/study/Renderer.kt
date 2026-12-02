@@ -142,7 +142,7 @@ class Renderer(private val ctx: Context) {
         c.drawCircle(cx - r * .4f, cy - r * 1.7f, r * .1f, p)
     }
 
-    private fun bg(c: Canvas, W: Float, H: Float, u: Float) {
+    private fun renderBg(c: Canvas, W: Float, H: Float, u: Float) {
         val bmp = Themes.bitmap(ctx, Store.num(ctx, "theme", 0), W >= H, W.toInt(), H.toInt())
         p.style = Paint.Style.FILL; p.shader = null
         if (bmp != null) {
@@ -159,9 +159,43 @@ class Renderer(private val ctx: Context) {
             glow(c, W * .02f, H * 1.0f, u * .75f, 0x55EC4899)
             glow(c, W * .55f, H * .55f, u * .9f, 0x226366F1)
         }
+    }
+
+    private var bgBmp: Bitmap? = null
+    private var bgKey = ""
+    private var animOn = true
+
+    private fun particles(c: Canvas, W: Float, H: Float, u: Float) {
+        val tm = System.currentTimeMillis() / 1000.0
+        p.shader = null; p.style = Paint.Style.FILL
+        for (i in 0 until 36) {
+            val sx = ((i * 7919) % 1000) / 1000.0; val sy = ((i * 104729) % 1000) / 1000.0; val sp = .01 + (i % 5) * .004
+            val x = (((sx + tm * sp * .3) % 1.0) * W).toFloat()
+            val y = (((((sy - tm * sp * .5) % 1.0) + 1.0) % 1.0) * H).toFloat()
+            val a = (.2 + .2 * Math.sin(tm * 1.3 + i)).toFloat()
+            p.color = ((a * 255).toInt() shl 24) or 0xFFFFFF
+            c.drawCircle(x, y, u * (.0018f + (i % 4) * .0011f), p)
+        }
+    }
+
+    private fun bg(c: Canvas, W: Float, H: Float, u: Float) {
+        val key = "" + Store.num(ctx, "theme", 0) + "/" + W.toInt() + "x" + H.toInt()
+        if (bgBmp == null || key != bgKey) {
+            bgBmp = try {
+                val nb = Bitmap.createBitmap(maxOf(1, W.toInt()), maxOf(1, H.toInt()), Bitmap.Config.ARGB_8888)
+                renderBg(Canvas(nb), W, H, u); nb
+            } catch (e: Throwable) { null }
+            bgKey = key
+        }
+        val b = bgBmp
+        if (b != null) { p.shader = null; c.drawBitmap(b, 0f, 0f, null) } else renderBg(c, W, H, u)
+        if (animOn) particles(c, W, H, u)
         molecule(c, W * .80f, H * .84f, u * .10f)
         molecule(c, W * .06f, H * .30f, u * .07f)
     }
+
+    fun alpha(c: Canvas, x: Float, y: Float, s: Float, mood: Int) { animOn = true; drawAlpha(c, x, y, s, mood) }
+    fun background(c: Canvas, W: Float, H: Float) { animOn = true; bg(c, W, H, minOf(W, H)) }
 
     private fun dow(d: Int) = SimpleDateFormat("EEEE", Locale.ENGLISH).format(GregorianCalendar(2026, 11, d).time)
 
@@ -180,6 +214,7 @@ class Renderer(private val ctx: Context) {
     fun draw(c: Canvas, W: Float, H: Float) {
         hits.clear()
         Plan.load(ctx)
+        animOn = Store.flag(ctx, "anim", true)
         val u = minOf(W, H)
         bg(c, W, H, u)
         when (mode) { 0 -> list(c, W, H, u); 1 -> month(c, W, H, u); else -> plan(c, W, H, u) }
@@ -310,7 +345,9 @@ class Renderer(private val ctx: Context) {
 
     // ---------- ALPHA robot ----------
     private fun drawAlpha(c: Canvas, x: Float, y0: Float, S: Float, mood: Int) {
-        val bob = if (Calendar.getInstance().get(Calendar.MINUTE) % 2 == 0) 0f else S * .012f
+        val tm = System.currentTimeMillis()
+        val bob = if (animOn) (Math.sin(tm / 650.0) * S * .018).toFloat() else (if (Calendar.getInstance().get(Calendar.MINUTE) % 2 == 0) 0f else S * .012f)
+        val blink = animOn && (tm % 3600L) < 140L
         val y = y0 - bob
         fun r(l: Float, t: Float, rt: Float, b: Float) = RectF(x + l * S, y + t * S, x + rt * S, y + b * S)
         fun vg(rc: RectF, a: Int, b: Int) { p.style = Paint.Style.FILL; p.shader = LinearGradient(0f, rc.top, 0f, rc.bottom, a, b, Shader.TileMode.CLAMP) }
@@ -347,7 +384,7 @@ class Renderer(private val ctx: Context) {
         val ey = y + .27f * S; val er = S * .034f
         for (sx in listOf(.38f, .62f)) {
             val ex = x + sx * S
-            when (mood) {
+            when (if (blink) 3 else mood) {
                 1 -> { p.style = Paint.Style.STROKE; p.strokeWidth = S * .014f; p.strokeCap = Paint.Cap.ROUND; p.color = cyan
                        c.drawArc(RectF(ex - er, ey - er * .6f, ex + er, ey + er * 1.4f), 180f, 180f, false, p); p.strokeCap = Paint.Cap.BUTT }
                 2 -> { solid(cyan); c.drawCircle(ex, ey, er * .8f, p) }
