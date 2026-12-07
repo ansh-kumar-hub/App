@@ -24,13 +24,23 @@ object Themes {
 
     fun bitmap(ctx: Context, t: Int, land: Boolean, w: Int, h: Int): Bitmap? {
         if (w <= 0 || h <= 0) return null
-        val key = "$t$land$w$h"
+        val key = "$t$land$w$h" + Store.num(ctx, "wallv", 0)
         if (key == ck && cache != null) return cache
-        val id = rid(ctx, t, land); if (id == 0) return null
-        val b = decode(ctx, id, w, h)
+        val b = if (t < 0) custom(ctx, maxOf(w, h)) else rid(ctx, t, land).let { if (it == 0) null else decode(ctx, it, w, h) }
         if (b != null) { cache = b; ck = key }
         return b
     }
+
+    fun file(ctx: Context) = java.io.File(ctx.filesDir, "mywall")
+
+    private fun custom(ctx: Context, max: Int): Bitmap? = try {
+        if (android.os.Build.VERSION.SDK_INT >= 28)
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file(ctx))) { d, i, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetSampleSize(maxOf(1, maxOf(i.size.width, i.size.height) / max))
+            }
+        else BitmapFactory.decodeFile(file(ctx).path, BitmapFactory.Options().apply { inSampleSize = 2 })
+    } catch (e: Throwable) { null }
 
     fun thumb(ctx: Context, t: Int): Bitmap? {
         val id = rid(ctx, t, true); if (id == 0) return null

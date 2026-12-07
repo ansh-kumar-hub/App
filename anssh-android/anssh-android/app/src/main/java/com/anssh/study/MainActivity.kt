@@ -112,7 +112,9 @@ class MainActivity : Activity() {
 
     private fun cheer() {
         val all = Data.tasks(day).flatMap { it.items }
-        Sfx.play(this, if (all.all { Store.on(this, it.second) }) "fanfare" else "pop")
+        val full = all.all { Store.on(this, it.second) }
+        Sfx.play(this, if (full) "fanfare" else "pop")
+        Alpha.onTick(this, full)
     }
 
     // ---------- checklist screen ----------
@@ -134,7 +136,8 @@ class MainActivity : Activity() {
         nav.addView(chip("<") { if (day > 1) { day--; select(1) } }, gap)
         val g2 = lp(-2, -2); g2.rightMargin = dp(8)
         nav.addView(chip(">") { if (day < 32) { day++; select(1) } }, g2)
-        nav.addView(chip("TODAY") { day = Data.todayDay(); select(1) }, lp(-2, -2))
+        nav.addView(chip("TODAY") { day = Data.todayDay(); select(1) }, lp(-2, -2).apply { rightMargin = dp(8) })
+        nav.addView(chip("EDIT TARGETS") { editTasks(this, day) { select(1) } }, lp(-2, -2))
         col.addView(nav)
         for (s in secs) {
             val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL
@@ -221,6 +224,20 @@ class MainActivity : Activity() {
         col.addView(label("Settings", 22f, Color.WHITE, true))
         val wl = lp(-1, -2); wl.topMargin = dp(12); wl.bottomMargin = dp(18)
         col.addView(chip("SET AS LIVE WALLPAPER (HOME SCREEN)") { setWall() }, wl)
+        fun gap() = lp(-1, -2).apply { bottomMargin = dp(8) }
+        col.addView(chip("CHOOSE MY OWN WALLPAPER") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 21)
+        }, gap())
+        col.addView(chip("EDIT WALLPAPER LAYOUT") { layoutEditor() }, gap())
+        col.addView(label("MY TARGET DAYS (tap to edit)", 11f, lav, true))
+        for (e in Events.all(this)) {
+            val row = LinearLayout(this)
+            row.addView(chip(e.substringBefore("|") + "  " + e.substringAfter("|")) { Events.edit(this, e) { select(5) } },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(chip("DELETE") { Events.save(this, Events.all(this) - e); select(5) })
+            col.addView(row, gap())
+        }
+        col.addView(chip("+ ADD TARGET DAY") { Events.edit(this, null) { select(5) } }, gap())
         col.addView(label("THEME", 11f, lav, true))
         val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.setPadding(0, dp(8), 0, dp(8))
         val cur = Store.num(this, "theme", 0)
@@ -238,6 +255,14 @@ class MainActivity : Activity() {
             val l = lp(-2, -2); l.rightMargin = dp(10); row.addView(cell, l)
         }
         val hs = HorizontalScrollView(this); hs.isHorizontalScrollBarEnabled = false; hs.addView(row); col.addView(hs)
+        val nl = label("YOUR NAME (ALPHA uses it when he talks)", 11f, lav, true); nl.setPadding(0, dp(14), 0, dp(4)); col.addView(nl)
+        val ne = EditText(this); ne.setText(Alpha.name(this)); ne.setTextColor(Color.WHITE); ne.setSingleLine(true)
+        ne.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { Store.setStr(this@MainActivity, "name", (s?.toString() ?: "").ifBlank { "Ansh" }) }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        col.addView(ne)
         val sp = label("ALERTS AND SOUND", 11f, lav, true); sp.setPadding(0, dp(14), 0, dp(4)); col.addView(sp)
         val rem = Switch(this); rem.text = "ALPHA reminder when each task starts"; rem.setTextColor(Color.WHITE)
         rem.isChecked = Store.flag(this, "remind", false)
@@ -265,6 +290,28 @@ class MainActivity : Activity() {
         val nt = label("Reminders ring at the start time of every task in your routine. Allow notifications if Android asks.", 12f, lav)
         nt.setPadding(0, dp(12), 0, 0); col.addView(nt)
         return sv
+    }
+
+    private fun layoutEditor() {
+        val box = LinearLayout(this); box.orientation = LinearLayout.VERTICAL
+        val v = LayoutView(this); val bar = LinearLayout(this)
+        for ((n, f) in listOf<Pair<String, () -> Unit>>("SMALLER" to { v.resize(-5) }, "BIGGER" to { v.resize(5) },
+                "RESET" to { v.reset() }, "DONE" to { select(5) }))
+            bar.addView(chip(n, f), LinearLayout.LayoutParams(0, -2, 1f))
+        box.addView(bar); box.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
+        frame.removeAllViews(); frame.addView(box)
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        val uri = data?.data ?: return
+        if (req != 21 || res != RESULT_OK) return
+        try {
+            contentResolver.openInputStream(uri)!!.use { i -> Themes.file(this).outputStream().use { i.copyTo(it) } }
+            Store.setNum(this, "theme", -1)
+            Store.setNum(this, "wallv", Store.num(this, "wallv", 0) + 1)
+            Toast.makeText(this, "Your wallpaper is applied", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) { Toast.makeText(this, "Could not open that picture", Toast.LENGTH_SHORT).show() }
     }
 
     private fun setWall() {

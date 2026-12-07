@@ -1,4 +1,5 @@
 package com.anssh.study
+import android.content.Context
 import java.util.Calendar
 
 data class Sec(val title: String, val items: List<Pair<String, String>>, val col: Int)
@@ -18,7 +19,27 @@ object Data {
     ).sortedBy { it.first }
 
     // Day 1..31 = December 2026, day 32 = January 2027 extension
+    var app: Context? = null
+
+    // text == null restores the built-in plan for that day
+    fun save(d: Int, text: String?) { app?.let { Store.setStr(it, "tasks_$d", text ?: "") } }
+
     fun tasks(d: Int): List<Sec> {
+        val base = builtIn(d)
+        val txt = app?.let { Store.str(it, "tasks_$d", "") } ?: ""
+        if (txt.isBlank()) return base
+        val old = base.flatMap { it.items }.toMap()   // unchanged targets keep their ticks
+        val m = LinkedHashMap<String, ArrayList<Pair<String, String>>>()
+        for (line in txt.lines().filter { it.isNotBlank() }) {
+            val i = line.indexOf(": ")
+            val title = if (i > 0 && line.substring(0, i) == line.substring(0, i).uppercase()) line.substring(0, i) else "MY TARGETS"
+            val name = if (title == "MY TARGETS") line.removePrefix("MY TARGETS: ").trim() else line.substring(i + 2).trim()
+            m.getOrPut(title) { ArrayList() }.add(Pair(name, old[name] ?: "${d}x${name.hashCode()}"))
+        }
+        return m.entries.mapIndexed { i, e -> Sec(e.key, e.value, i % 2) }
+    }
+
+    private fun builtIn(d: Int): List<Sec> {
         if (d == 32) {
             val l = jan.map { Pair("${it.first} Jan: ${it.second}", "j${it.first}") }
             val h = (l.size + 1) / 2

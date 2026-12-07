@@ -34,7 +34,9 @@ class Renderer(private val ctx: Context) {
     private fun cheer(k: String) {
         if (!Store.on(ctx, k)) return
         val all = Data.tasks(day).flatMap { it.items }
-        Sfx.play(ctx, if (all.all { Store.on(ctx, it.second) }) "fanfare" else "pop")
+        val full = all.all { Store.on(ctx, it.second) }
+        Sfx.play(ctx, if (full) "fanfare" else "pop")
+        Alpha.onTick(ctx, full)
     }
 
     fun tap(x: Float, y: Float): Boolean {
@@ -179,7 +181,7 @@ class Renderer(private val ctx: Context) {
     }
 
     private fun bg(c: Canvas, W: Float, H: Float, u: Float) {
-        val key = "" + Store.num(ctx, "theme", 0) + "/" + W.toInt() + "x" + H.toInt()
+        val key = "" + Store.num(ctx, "theme", 0) + "." + Store.num(ctx, "wallv", 0) + "/" + W.toInt() + "x" + H.toInt()
         if (bgBmp == null || key != bgKey) {
             bgBmp = try {
                 val nb = Bitmap.createBitmap(maxOf(1, W.toInt()), maxOf(1, H.toInt()), Bitmap.Config.ARGB_8888)
@@ -194,7 +196,12 @@ class Renderer(private val ctx: Context) {
         molecule(c, W * .06f, H * .30f, u * .07f)
     }
 
-    fun alpha(c: Canvas, x: Float, y: Float, s: Float, mood: Int) { animOn = true; drawAlpha(c, x, y, s, mood) }
+    private fun drawAlphaEmo(c: Canvas, x: Float, y: Float, s: Float) {
+        val emo = Alpha.emotion(ctx)
+        if (!Sprites.draw(ctx, c, emo, x, y, s, animOn)) drawAlpha(c, x, y, s, Alpha.moodInt(emo))
+    }
+
+    fun alpha(c: Canvas, x: Float, y: Float, s: Float) { animOn = true; drawAlphaEmo(c, x, y, s) }
     fun background(c: Canvas, W: Float, H: Float) { animOn = true; bg(c, W, H, minOf(W, H)) }
 
     private fun dow(d: Int) = SimpleDateFormat("EEEE", Locale.ENGLISH).format(GregorianCalendar(2026, 11, d).time)
@@ -212,7 +219,7 @@ class Renderer(private val ctx: Context) {
     }
 
     fun draw(c: Canvas, W: Float, H: Float) {
-        hits.clear()
+        hits.clear(); boxes.clear()
         Plan.load(ctx)
         animOn = Store.flag(ctx, "anim", true)
         val u = minOf(W, H)
@@ -288,12 +295,50 @@ class Renderer(private val ctx: Context) {
         }
     }
 
+    val boxes = LinkedHashMap<String, RectF>()
+
+    // draws one section moved and scaled by the saved layout; tap areas move with it
+    private fun <T> sec(c: Canvas, id: String, W: Float, H: Float, box: RectF, f: () -> T): T {
+        val o = if (W >= H) "L" else "P"
+        val m = Matrix()
+        val s = Store.num(ctx, "l_s_${id}_$o", 100) / 100f
+        m.setScale(s, s, box.left, box.top)
+        m.postTranslate(Store.num(ctx, "l_x_${id}_$o", 0) * W / 1000f, Store.num(ctx, "l_y_${id}_$o", 0) * H / 1000f)
+        val start = hits.size
+        c.save(); c.concat(m)
+        val out = f()
+        c.restore()
+        for (i in start until hits.size) m.mapRect(hits[i].r)
+        boxes[id] = RectF(box).also { m.mapRect(it) }
+        return out
+    }
+
+    private fun countdown(c: Canvas, r: RectF, ev: List<String>) {
+        glass(c, r, r.height() * .2f, 0x24)
+        val w = r.width() / ev.size
+        for ((i, e) in ev.withIndex()) {
+            val x = r.left + w * (i + .5f); val n = Events.left(e); val name = e.substringAfter("|")
+            val big = if (n == 0) "TODAY" else "$n DAYS"
+            text(c, big, x, r.top + r.height() * .52f, fitSize(big, r.height() * .38f, w * .9f, fBold), cyan, fBold, Paint.Align.CENTER)
+            text(c, name, x, r.top + r.height() * .82f, fitSize(name, r.height() * .2f, w * .9f, fMed), white, fMed, Paint.Align.CENTER)
+        }
+    }
+
     // ---------- day list ----------
     private fun list(c: Canvas, W: Float, H: Float, u: Float) {
         val secs = Data.tasks(day); val land = W >= H
         val all = secs.flatMap { it.items }; val done = all.count { Store.on(ctx, it.second) }
-        val R0 = chrome(c, W, H, u, if (day <= 31) "DEC $day" else "JAN 2027", if (day <= 31) dow(day).uppercase() else "TESTS AND PAPERS", done, all.size)
-        val R = alphaCard(c, R0, u, land)
+        val m = u * .045f
+        val headBox = if (land) RectF(m, m, m + W * .30f, H - m) else RectF(m, m, W - m, m + u * .38f)
+        val R0 = sec(c, "head", W, H, headBox) { chrome(c, W, H, u, if (day <= 31) "DEC $day" else "JAN 2027", if (day <= 31) dow(day).uppercase() else "TESTS AND PAPERS", done, all.size) }
+        val aH = if (land) minOf(u * .22f, R0.height() * .27f) else u * .27f
+        val R = sec(c, "alpha", W, H, RectF(R0.left, R0.top, R0.right, R0.top + aH)) { alphaCard(c, R0, u, land) }
+        val ev = Events.all(ctx).filter { Events.left(it) >= 0 }.take(3)
+        if (ev.isNotEmpty()) {
+            val box = RectF(R.left, R.bottom - u * .13f, R.right, R.bottom)
+            sec(c, "count", W, H, box) { countdown(c, box, ev) }
+            R.bottom = box.top - u * .02f
+        }
         val cols = if (land) 2 else 1; val gapC = u * .025f
         val cw = (R.width() - gapC * (cols - 1)) / cols
         val colOf = IntArray(secs.size)
@@ -340,7 +385,7 @@ class Renderer(private val ctx: Context) {
         }
         var fs = minOf(cw / 15f, H * .042f)
         while (fs > 11f && lay(fs, true) > R.bottom) fs -= 2f
-        lay(fs, false)
+        sec(c, "tasks", W, H, R) { lay(fs, false) }
     }
 
     // ---------- ALPHA robot ----------
@@ -420,13 +465,14 @@ class Renderer(private val ctx: Context) {
         glass(c, card, hA * .2f, 0x22)
         val mood = if (cur == null) 3 else if (cur.kind == 1) 1 else if (cur.kind == 2) 2 else 0
         val rs = hA * .94f
-        drawAlpha(c, card.left + hA * .05f, card.top + (hA - rs) / 2, rs, mood)
+        drawAlphaEmo(c, card.left + hA * .05f, card.top + (hA - rs) / 2, rs)
+        hits.add(Hit(RectF(card.left, card.top, card.left + rs + hA * .1f, card.bottom)) { Alpha.poke(ctx) })
         val tx = card.left + rs + hA * .14f; val mw = card.right - hA * .12f - tx
         val hd = "ALPHA  -  NOW"
         text(c, hd, tx, card.top + hA * .22f, fitSize(hd, hA * .11f, mw, fMed, .16f), cyan, fMed, ls = .16f)
         val name = cur?.name ?: "No task scheduled"
         text(c, name, tx, card.top + hA * .47f, fitSize(name, hA * .24f, mw, fBold), white, fBold)
-        val info = if (cur != null) Plan.fmt(cur.start) + " - " + Plan.fmt(cur.end) + "   " + Plan.dur(nw.minsLeft) + " left" else "Next task starts in " + Plan.dur(nw.untilNext)
+        val info = if (cur != null) Plan.fmt(cur.start) + " - " + Plan.fmt(cur.end) + "   " + Plan.dur(nw.minsLeft) + " left   |   Next: " + nw.next.name else "Next task starts in " + Plan.dur(nw.untilNext)
         text(c, info, tx, card.top + hA * .63f, fitSize(info, hA * .12f, mw, fReg), lav)
         val by = card.top + hA * .70f; val bh = hA * .055f
         p.shader = null; p.style = Paint.Style.FILL; p.color = 0x26FFFFFF
@@ -435,8 +481,8 @@ class Renderer(private val ctx: Context) {
             p.shader = LinearGradient(tx, 0f, tx + mw, 0f, cyan, violet, Shader.TileMode.CLAMP)
             c.drawRoundRect(RectF(tx, by, tx + mw * nw.frac, by + bh), bh / 2, bh / 2, p); p.shader = null
         }
-        val nx = "NEXT   " + Plan.fmt(nw.next.start) + "   " + nw.next.name
-        text(c, nx, tx, card.top + hA * .90f, fitSize(nx, hA * .115f, mw, fReg), 0xCCFFFFFF.toInt())
+        val bub = "\u201C" + Alpha.line(ctx) + "\u201D"
+        text(c, bub, tx, card.top + hA * .90f, fitSize(bub, hA * .115f, mw, fMed), 0xFFFFFFFF.toInt(), fMed)
         return RectF(R.left, R.top + hA + u * .02f, R.right, R.bottom)
     }
 
